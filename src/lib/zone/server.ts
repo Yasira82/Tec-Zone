@@ -5,6 +5,7 @@
 // enforced by the backend. Reads of verified status stay public (registry / verify).
 // NEW-A: the gateway URL is server-only (API_GATEWAY_URL) — never shipped to the client.
 import { APP_SOURCE } from '@/lib/app-source';
+import { resolveProStatus as resolveSharedProStatus } from '@/lib/subscription/pro-status';
 import { gatewayFetch } from '@/lib/gateway-fetch';
 
 const GW = process.env.API_GATEWAY_URL ?? '';
@@ -144,25 +145,10 @@ export const submitVerification = (
 
 // The caller's live subscription (Pro?) — read from commerce (the Subscription owner,
 // C-47). Zone never sells Pro nor stores subscription truth (P5); it reads and reflects.
+// One reading, fail-closed — the shared reader the Pro card and Settings use: a paid
+// plan with no `isActive`, or with no period end, is not live Pro.
 export async function resolveProStatus(token: string): Promise<boolean> {
-  if (!GW) return false;
-  try {
-    const res = await gatewayFetch(`${GW}/api/commerce/subscriptions/status?app=${encodeURIComponent(APP_SOURCE)}`, {
-      headers: gwHeaders(token), cache: 'no-store',
-    });
-    if (!res.ok) return false;
-    const d = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    const root = (d.data ?? d) as Record<string, unknown>;
-    // commerce returns { data: { subscription: {...} } } — unwrap the subscription
-    // (a flat shape is also tolerated). Missing this returned FREE for real Pro users.
-    const s = ((root.subscription ?? root) ?? {}) as Record<string, unknown>;
-    const plan = String(s.plan ?? s.tier ?? '').toUpperCase();
-    const active  = s.isActive === true || s.active === true || (plan !== '' && plan !== 'FREE');
-    const expired = s.isExpired === true;
-    const end     = s.current_period_end ?? s.currentPeriodEnd ?? s.expires_at;
-    const notExpired = !expired && (!end || new Date(String(end)).getTime() > Date.now());
-    return active && notExpired && plan !== '' && plan !== 'FREE';
-  } catch { return false; }
+  return resolveSharedProStatus(token);
 }
 
 /** Append append-only supporting evidence to the caller's own PENDING submission. */
