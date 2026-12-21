@@ -69,7 +69,8 @@ describe('POST /api/bff/zone/verification (submit)', () => {
     // bug read s.plan on { data: { subscription } } (undefined → FREE) so Pro callers never
     // got queue priority. Zone Pro speeds the queue, never the verdict.
     global.fetch = vi.fn()
-      .mockResolvedValueOnce(okJson({ subscription: { plan: 'PRO', isActive: true, isExpired: false } }))
+      // commerce always sends the period end; the shared reader requires it.
+      .mockResolvedValueOnce(okJson({ subscription: { plan: 'PRO', isActive: true, isExpired: false, current_period_end: '2099-01-01T00:00:00.000Z' } }))
       .mockResolvedValueOnce(okJson({ entity: { handle: 'pi-cafe', status: 'PENDING' } }, 201));
     const { POST } = await import('@/app/api/bff/zone/verification/route');
     const res = await POST(makeReq({ cookies: { tec_access_token: 'jwt-123' }, body: { type: 'merchant', name: 'Pi Cafe' } }));
