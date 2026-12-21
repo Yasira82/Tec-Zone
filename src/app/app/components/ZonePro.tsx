@@ -5,7 +5,7 @@
 // V0 gate that Zone V1 depends on). ADR-007 dual-mode: Hub navigation → Mode 1
 // (Hub modal); standalone in Pi Browser → Mode 2 (direct createU2APayment).
 // Approves under PI_API_KEY_ZONE (never the default Hub key — C-12 §11).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TEC_COLORS } from '@yasser172/tec-ui';
 import {
   isHubNavigation,
@@ -42,6 +42,9 @@ export function ZonePro() {
   const c = useZoneCopy();
   const [status,  setStatus]  = useState<Status>('idle');
   const [message, setMessage] = useState('');
+  // Synchronous in-flight guard: two taps inside one render both see status 'idle',
+  // so only a ref stops the second one from creating a second payment record.
+  const inFlight = useRef(false);
 
   // Reflect the real subscription (activated by commerce-service when a Pro payment
   // completes). Pro ONLY while the period is live — no auto-renewal / no downgrade job.
@@ -83,6 +86,7 @@ export function ZonePro() {
   }, []);
 
   const handleUpgrade = async () => {
+    if (inFlight.current) return;
     if (status === 'creating' || status === 'paying') return;
 
     // ADR-007 (C-76): check Hub navigation FIRST — before any Pi SDK call.
@@ -92,7 +96,9 @@ export function ZonePro() {
       return;
     }
 
-    // Mode 2 — standalone Pi Browser payment.
+    // Mode 2 — standalone Pi Browser payment. The Hub path above sets no ref:
+    // a handoff that does not leave the page must not lock the button.
+    inFlight.current = true;
     setStatus('creating');
     setMessage('');
     try {
@@ -115,6 +121,8 @@ export function ZonePro() {
     } catch (err) {
       setStatus('error');
       setMessage(asText(err) || c.pro.failed);
+    } finally {
+      inFlight.current = false;
     }
   };
 
